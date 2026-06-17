@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+:root {
+  --brand-blue: #1A3A8F;
+  --brand-red: #E02020;
+  --brand-bg: #FFF8F0;
+  --brand-sidebar: #1A1A2E;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  direction: rtl;
+  font-family: 'Segoe UI', 'Arial', Helvetica, sans-serif;
+  background-color: #FFF8F0;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+}
+
+#root {
+  width: 100%;
+  min-height: 100vh;
+}
+
+input, textarea, select, button {
+  font-family: inherit;
+}
