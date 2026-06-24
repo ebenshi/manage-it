@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import Modal, { ConfirmModal } from '../../components/ui/Modal'
 import { StatusBadge } from '../../components/ui/Badge'
@@ -19,15 +19,14 @@ function PriceListPrintTemplate({ list, items }) {
     <div style={{ fontFamily: "'Arial', sans-serif", direction: 'rtl', width: '100%' }}>
       <table style={{ width: '100%', borderCollapse: 'collapse', borderRadius: 0 }}>
         <tbody>
-          {items.map((item, idx) => (
-            <>
-              <tr key={item.id} style={{ borderBottom: '1px solid #b3d4ee' }}>
+          {items.map((item) => (
+            <Fragment key={item.id}>
+              <tr style={{ borderBottom: '1px solid #b3d4ee' }}>
                 <td style={{
                   backgroundColor: '#D6EAF8',
                   padding: '8px 12px',
                   fontSize: '16px',
-                  borderLeft: '2px solid #b3d4ee',
-                  borderRight: 'none',
+                  borderLeft: '1px solid #b3d4ee',
                   width: '60%',
                 }}>
                   {item.name}
@@ -37,13 +36,14 @@ function PriceListPrintTemplate({ list, items }) {
                   padding: '8px 12px',
                   fontSize: '16px',
                   textAlign: 'left',
+                  borderRight: '1px solid #b3d4ee',
                   width: '40%',
                 }}>
                   ₪{item.price}
                 </td>
               </tr>
               {item.promo_qty && item.promo_price && (
-                <tr key={item.id + '-promo'} style={{ borderBottom: '1px solid #b3d4ee' }}>
+                <tr style={{ borderBottom: '1px solid #b3d4ee' }}>
                   <td colSpan={2} style={{
                     backgroundColor: '#D6EAF8',
                     padding: '4px 12px 8px 12px',
@@ -55,7 +55,7 @@ function PriceListPrintTemplate({ list, items }) {
                   </td>
                 </tr>
               )}
-            </>
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -63,8 +63,19 @@ function PriceListPrintTemplate({ list, items }) {
   )
 }
 
-function PrintPreviewModal({ list, items, onClose }) {
+function PrintPreviewModal({ list, items, lists, onClose }) {
   const printRef = useRef()
+  const [secondListId, setSecondListId] = useState('')
+  const [secondItems, setSecondItems] = useState([])
+  const secondList = lists.find(l => l.id === secondListId) || null
+  const otherLists = lists.filter(l => l.id !== list.id)
+
+  async function handlePickSecond(id) {
+    setSecondListId(id)
+    if (!id) { setSecondItems([]); return }
+    const { data } = await supabase.from('price_list_items').select('*').eq('price_list_id', id).order('sort_order')
+    setSecondItems(data || [])
+  }
 
   async function exportPDF() {
     const el = printRef.current
@@ -99,21 +110,34 @@ function PrintPreviewModal({ list, items, onClose }) {
         yPos += sliceH
       }
     }
-    pdf.save(`${list.internal_name || 'מחירון'}.pdf`)
+    const names = [list.internal_name, secondList?.internal_name].filter(Boolean)
+    pdf.save(`${names.join(' + ') || 'מחירון'}.pdf`)
   }
 
   return (
     <Modal open onClose={onClose} title={`תצוגת הדפסה — ${list.internal_name}`} width="max-w-2xl">
-      <div className="mb-4 flex gap-3">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
         <button onClick={exportPDF} className="flex items-center gap-2 bg-[#1A3A8F] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#162f73] transition-colors">
           <Download size={16} />ייצוא PDF
         </button>
         <button onClick={() => window.print()} className="flex items-center gap-2 border border-gray-300 px-4 py-2 rounded-lg text-sm hover:bg-gray-50 transition-colors">
           <Printer size={16} />הדפס
         </button>
+        {otherLists.length > 0 && (
+          <select value={secondListId} onChange={e => handlePickSecond(e.target.value)}
+            className="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#1A3A8F]">
+            <option value="">הדפס שני מחירונים — בחר מחירון שני</option>
+            {otherLists.map(l => <option key={l.id} value={l.id}>{l.internal_name}</option>)}
+          </select>
+        )}
       </div>
       <div ref={printRef} className="border border-gray-200">
         <PriceListPrintTemplate list={list} items={items} />
+        {secondList && (
+          <div style={{ marginTop: '16px', borderTop: '2px dashed #b3d4ee', paddingTop: '16px' }}>
+            <PriceListPrintTemplate list={secondList} items={secondItems} />
+          </div>
+        )}
       </div>
     </Modal>
   )
@@ -367,7 +391,7 @@ export default function PriceLists({ storeName = null }) {
 
       {/* Print preview */}
       {printingList && (
-        <PrintPreviewModal list={printingList} items={printItems} onClose={() => setPrintingList(null)} />
+        <PrintPreviewModal list={printingList} items={printItems} lists={lists} onClose={() => setPrintingList(null)} />
       )}
 
       <ConfirmModal open={!!deletingId} onClose={() => setDeletingId(null)} onConfirm={async () => { await supabase.from('price_lists').delete().eq('id', deletingId); loadLists() }}

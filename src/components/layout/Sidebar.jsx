@@ -5,6 +5,7 @@ import {
 } from 'lucide-react'
 import { useAuth } from '../../context/AuthContext'
 import { useState } from 'react'
+import BrandLogo from './BrandLogo'
 
 const BRANCHES = [
   'פלדמן גני תקווה',
@@ -43,7 +44,6 @@ const employeeNav = [
 
 function NavItem({ to, icon: Icon, label, exact }) {
   const location = useLocation()
-  const isActive = exact ? location.pathname === to : location.pathname.startsWith(to) && (to !== '/admin' || location.pathname === '/admin' || location.pathname.startsWith('/admin/'))
   const active = exact ? location.pathname === to : (to.split('/').length > 2 ? location.pathname.startsWith(to) : location.pathname === to)
 
   return (
@@ -79,15 +79,7 @@ export default function Sidebar() {
     <div className="flex flex-col h-full bg-[#1A1A2E] text-white w-64 flex-shrink-0">
       {/* Logo */}
       <div className="px-6 py-5 border-b border-white/10">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 bg-[#1A3A8F] rounded-lg flex items-center justify-center text-white font-bold text-lg">
-            פ
-          </div>
-          <div>
-            <div className="font-bold text-sm leading-tight">הגלידות של פלדמן</div>
-            <div className="text-xs text-gray-400">מערכת ניהול</div>
-          </div>
-        </div>
+        <BrandLogo size="sm" theme="dark" />
       </div>
 
       {/* View-As banner (admin only) */}

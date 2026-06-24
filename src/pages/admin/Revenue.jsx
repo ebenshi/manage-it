@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { supabase } from '../../lib/supabase'
 import { Plus, Pencil, Trash2 } from 'lucide-react'
 import Modal, { ConfirmModal } from '../../components/ui/Modal'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts'
+import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts'
 
 const BRANCHES = [
   'פלדמן גני תקווה',
@@ -10,6 +10,8 @@ const BRANCHES = [
   'פלדמן קרית אונו - שלמה המלך',
   'פלדמן קרית אונו - נעמי שמר',
 ]
+
+const LINE_COLORS = ['#1A3A8F', '#E02020', '#059669', '#D97706']
 
 const GRANULARITY_LABELS = { day: 'יומי', week: 'שבועי', month: 'חודשי' }
 
@@ -20,19 +22,23 @@ export default function Revenue({ storeName = null }) {
   const [entries, setEntries] = useState([])
   const [loading, setLoading] = useState(true)
   const [filterBranch, setFilterBranch] = useState(storeName || '')
+  const [filterMode, setFilterMode] = useState('month') // 'month' | 'date'
   const [filterMonth, setFilterMonth] = useState(new Date().toISOString().slice(0, 7))
+  const [filterDate, setFilterDate] = useState(new Date().toISOString().slice(0, 10))
   const [showAdd, setShowAdd] = useState(false)
   const [editingEntry, setEditingEntry] = useState(null)
   const [deletingId, setDeletingId] = useState(null)
   const [form, setForm] = useState(EMPTY_FORM)
   const [saving, setSaving] = useState(false)
 
-  useEffect(() => { load() }, [filterBranch, filterMonth])
+  useEffect(() => { load() }, [filterBranch, filterMode, filterMonth, filterDate])
 
   async function load() {
     let q = supabase.from('revenue').select('*').order('date', { ascending: false })
     if (filterBranch) q = q.eq('store_name', filterBranch)
-    if (filterMonth) {
+    if (filterMode === 'date' && filterDate) {
+      q = q.eq('date', filterDate)
+    } else if (filterMode === 'month' && filterMonth) {
       q = q.gte('date', filterMonth + '-01').lte('date', filterMonth + '-31')
     }
     const { data } = await q
@@ -66,7 +72,24 @@ export default function Revenue({ storeName = null }) {
     return { name: b.replace('פלדמן ', ''), total }
   })
 
+  // Daily trend per branch, for the entries currently in view
+  const trendData = (() => {
+    const byDate = {}
+    for (const e of entries) {
+      if (!byDate[e.date]) byDate[e.date] = { date: e.date }
+      byDate[e.date][e.store_name] = (byDate[e.date][e.store_name] || 0) + e.amount
+    }
+    return Object.values(byDate)
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .map(row => ({ ...row, label: new Date(row.date).toLocaleDateString('he-IL', { day: 'numeric', month: 'numeric' }) }))
+  })()
+
   const currentPeriodLabel = (() => {
+    if (filterMode === 'date') {
+      if (!filterDate) return 'כל הזמנים'
+      const [y, m, d] = filterDate.split('-').map(Number)
+      return `${d}.${m}.${y}`
+    }
     if (!filterMonth) return 'כל הזמנים'
     const [y, m] = filterMonth.split('-')
     const d = new Date(+y, +m - 1, 1)
@@ -87,7 +110,7 @@ export default function Revenue({ storeName = null }) {
       </div>
 
       {/* Filters */}
-      <div className="flex gap-3">
+      <div className="flex gap-3 flex-wrap">
         {isAdmin && (
           <select value={filterBranch} onChange={e => setFilterBranch(e.target.value)}
             className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#1A3A8F]">
@@ -95,23 +118,61 @@ export default function Revenue({ storeName = null }) {
             {BRANCHES.map(b => <option key={b} value={b}>{b}</option>)}
           </select>
         )}
-        <input type="month" value={filterMonth} onChange={e => setFilterMonth(e.target.value)}
-          className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#1A3A8F]" dir="ltr" />
+        <div className="flex gap-1 bg-gray-100 rounded-lg p-1">
+          <button onClick={() => setFilterMode('month')}
+            className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${filterMode === 'month' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>
+            חודש
+          </button>
+          <button onClick={() => setFilterMode('date')}
+            className={`px-3 py-1.5 rounded-md text-sm font-medium transition-colors ${filterMode === 'date' ? 'bg-white shadow-sm text-gray-900' : 'text-gray-500 hover:text-gray-700'}`}>
+            תאריך מדויק
+          </button>
+        </div>
+        {filterMode === 'month' ? (
+          <input type="month" value={filterMonth} onChange={e => setFilterMonth(e.target.value)}
+            className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#1A3A8F]" dir="ltr" />
+        ) : (
+          <input type="date" value={filterDate} onChange={e => setFilterDate(e.target.value)}
+            className="border border-gray-200 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#1A3A8F]" dir="ltr" />
+        )}
       </div>
 
-      {/* Cross-branch chart (admin) */}
+      {/* Cross-branch charts (admin) */}
       {isAdmin && (
-        <div className="bg-white rounded-xl border border-gray-100 p-5">
-          <h2 className="font-bold text-gray-800 mb-4">השוואה בין סניפים — {currentPeriodLabel}</h2>
-          <ResponsiveContainer width="100%" height={220}>
-            <BarChart data={chartData}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
-              <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-              <YAxis tick={{ fontSize: 11 }} />
-              <Tooltip formatter={v => `₪${v.toLocaleString()}`} />
-              <Bar dataKey="total" fill="#1A3A8F" radius={[4, 4, 0, 0]} name="הכנסות" />
-            </BarChart>
-          </ResponsiveContainer>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <div className="bg-white rounded-xl border border-gray-100 p-5">
+            <h2 className="font-bold text-gray-800 mb-4">השוואה בין סניפים — {currentPeriodLabel}</h2>
+            <ResponsiveContainer width="100%" height={220}>
+              <BarChart data={chartData}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                <XAxis dataKey="name" tick={{ fontSize: 11 }} />
+                <YAxis tick={{ fontSize: 11 }} />
+                <Tooltip formatter={v => `₪${v.toLocaleString()}`} />
+                <Bar dataKey="total" fill="#1A3A8F" radius={[4, 4, 0, 0]} name="הכנסות" />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="bg-white rounded-xl border border-gray-100 p-5">
+            <h2 className="font-bold text-gray-800 mb-4">מגמה יומית לפי סניף — {currentPeriodLabel}</h2>
+            {trendData.length === 0 ? (
+              <div className="flex items-center justify-center h-[220px] text-gray-400 text-sm">אין נתונים להצגה</div>
+            ) : (
+              <ResponsiveContainer width="100%" height={220}>
+                <LineChart data={trendData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                  <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                  <YAxis tick={{ fontSize: 11 }} />
+                  <Tooltip formatter={v => `₪${v.toLocaleString()}`} />
+                  <Legend wrapperStyle={{ fontSize: 11 }} />
+                  {BRANCHES.map((b, i) => (
+                    <Line key={b} type="monotone" dataKey={b} name={b.replace('פלדמן ', '')}
+                      stroke={LINE_COLORS[i % LINE_COLORS.length]} strokeWidth={2} dot={{ r: 2 }} connectNulls />
+                  ))}
+                </LineChart>
+              </ResponsiveContainer>
+            )}
+          </div>
         </div>
       )}
 
