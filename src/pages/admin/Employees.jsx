@@ -67,7 +67,7 @@ export default function Employees() {
   }
 
   async function handleDelete(id) {
-    await supabase.from('profiles').delete().eq('id', id)
+    await supabase.functions.invoke('delete-user', { body: { id } })
     load()
   }
 

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useAuth } from '../../context/AuthContext'
 import { useNavigate } from 'react-router-dom'
+import BrandLogo from '../../components/layout/BrandLogo'
 
 export default function Login() {
   const { signIn, resetPassword } = useAuth()
@@ -43,15 +44,7 @@ export default function Login() {
       <div className="bg-white rounded-2xl shadow-lg p-8 w-full max-w-md">
         {/* Logo */}
         <div className="flex justify-center mb-6">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 bg-[#1A3A8F] rounded-xl flex items-center justify-center text-white font-bold text-xl">
-              פ
-            </div>
-            <div className="text-right">
-              <div className="font-bold text-[#1A3A8F] text-lg leading-tight">הגלידות של פלדמן</div>
-              <div className="text-sm text-gray-500">מערכת ניהול</div>
-            </div>
-          </div>
+          <BrandLogo size="md" theme="light" />
         </div>
 
         <h1 className="text-xl font-bold text-center text-gray-800 mb-6">

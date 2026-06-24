@@ -138,6 +138,7 @@ function StoreHoursManager({ storeName }) {
   const [settings, setSettings] = useState(null)
   const [openDays, setOpenDays] = useState({ 0: true, 1: true, 2: true, 3: true, 4: true, 5: true, 6: false })
   const [dayHours, setDayHours] = useState({})
+  const [deadline, setDeadline] = useState({ day: 4, time: '18:00' })
   const [saving, setSaving] = useState(false)
   const [saved, setSaved] = useState(false)
 
@@ -149,15 +150,16 @@ function StoreHoursManager({ storeName }) {
       setSettings(data)
       if (data.open_days) setOpenDays(data.open_days)
       if (data.day_hours) setDayHours(data.day_hours)
+      if (data.availability_deadline) setDeadline(data.availability_deadline)
     }
   }
 
   async function save() {
     setSaving(true)
     if (settings) {
-      await supabase.from('store_settings').update({ open_days: openDays, day_hours: dayHours }).eq('store_name', storeName)
+      await supabase.from('store_settings').update({ open_days: openDays, day_hours: dayHours, availability_deadline: deadline }).eq('store_name', storeName)
     } else {
-      await supabase.from('store_settings').insert({ store_name: storeName, open_days: openDays, day_hours: dayHours })
+      await supabase.from('store_settings').insert({ store_name: storeName, open_days: openDays, day_hours: dayHours, availability_deadline: deadline })
     }
     setSaving(false)
     setSaved(true)
@@ -189,6 +191,19 @@ function StoreHoursManager({ storeName }) {
           )}
         </div>
       ))}
+
+      <div className="border-t border-gray-100 pt-3 mt-3">
+        <p className="text-sm font-medium text-gray-700 mb-2">מועד אחרון להגשת זמינות לשבוע הבא</p>
+        <div className="flex items-center gap-2">
+          <select value={deadline.day} onChange={e => setDeadline(d => ({ ...d, day: parseInt(e.target.value) }))}
+            className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:border-[#1A3A8F]">
+            {DAY_FULL.map((label, i) => <option key={i} value={i}>{label}</option>)}
+          </select>
+          <input type="time" value={deadline.time} onChange={e => setDeadline(d => ({ ...d, time: e.target.value }))}
+            className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:border-[#1A3A8F]" dir="ltr" />
+        </div>
+      </div>
+
       <button onClick={save} disabled={saving}
         className="mt-2 bg-[#1A3A8F] text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-[#162f73] transition-colors disabled:opacity-50">
         {saved ? '✓ נשמר' : saving ? 'שומר...' : 'שמור שעות'}
@@ -259,7 +274,7 @@ function AvailabilityView({ storeName, weekStart }) {
 }
 
 // ─── Main Schedule Component ──────────────────────────────────────────────────
-export default function Schedule({ storeName: propStoreName = null }) {
+export default function Schedule({ storeName: propStoreName = null, readOnly = false }) {
   const { profile } = useAuth()
   const isAdmin = !propStoreName && profile?.role === 'admin'
   const [selectedBranch, setSelectedBranch] = useState(propStoreName || profile?.store_name || BRANCHES[0])
@@ -276,12 +291,31 @@ export default function Schedule({ storeName: propStoreName = null }) {
   const [showHours, setShowHours] = useState(false)
   const [showAvailability, setShowAvailability] = useState(false)
   const [tooltip, setTooltip] = useState(null)
+  const [pendingAvailCounts, setPendingAvailCounts] = useState({})
 
   const effectiveBranch = isAdmin ? selectedBranch : (propStoreName || profile?.store_name)
 
   useEffect(() => {
     if (effectiveBranch) { loadAll() }
   }, [effectiveBranch, weekStart])
+
+  useEffect(() => {
+    if (isAdmin) loadPendingAvailability()
+  }, [isAdmin])
+
+  async function loadPendingAvailability() {
+    const nextWeek = format(addWeeks(getWeekStart(new Date()), 1), 'yyyy-MM-dd')
+    const [empRes, availRes] = await Promise.all([
+      supabase.from('profiles').select('id, store_name').eq('role', 'employee'),
+      supabase.from('shift_availability').select('employee_id').eq('week_start', nextWeek),
+    ])
+    const submitted = new Set((availRes.data || []).map(a => a.employee_id))
+    const counts = {}
+    for (const emp of empRes.data || []) {
+      if (!submitted.has(emp.id)) counts[emp.store_name] = (counts[emp.store_name] || 0) + 1
+    }
+    setPendingAvailCounts(counts)
+  }
 
   async function loadAll() {
     const ws = format(weekStart, 'yyyy-MM-dd')
@@ -306,7 +340,7 @@ export default function Schedule({ storeName: propStoreName = null }) {
   }
 
   function cycleShift(empId, day) {
-    if (!openDays[day]) return
+    if (readOnly || !openDays[day]) return
     const current = getShift(empId, day)
     const catIds = categories.map(c => c.id)
     const options = [...catIds, 'off', null]
@@ -385,38 +419,56 @@ export default function Schedule({ storeName: propStoreName = null }) {
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">לוח שבועי</h1>
+          {readOnly && <p className="text-xs text-orange-600 mt-0.5">מצב צפייה בלבד — אין אפשרות לשנות סידור</p>}
           {isAdmin && (
-            <select value={selectedBranch} onChange={e => setSelectedBranch(e.target.value)}
-              className="mt-1 border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:border-[#1A3A8F]">
-              {BRANCHES.map(b => <option key={b} value={b}>{b}</option>)}
-            </select>
+            <div className="flex gap-1.5 flex-wrap mt-2">
+              {BRANCHES.map(b => (
+                <button key={b} onClick={() => setSelectedBranch(b)}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                    selectedBranch === b ? 'bg-[#1A3A8F] text-white' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+                  }`}>
+                  {b.replace('פלדמן ', '')}
+                  {pendingAvailCounts[b] > 0 && (
+                    <span className={`rounded-full w-5 h-5 flex items-center justify-center text-[10px] ${
+                      selectedBranch === b ? 'bg-white/20' : 'bg-orange-200 text-orange-800'
+                    }`} title="עובדים שלא הגישו זמינות לשבוע הבא">
+                      {pendingAvailCounts[b]}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
           )}
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <button onClick={() => setShowAvailability(true)} className="px-3 py-2 border border-gray-200 rounded-lg text-sm hover:bg-gray-50 transition-colors">
             <Calendar size={15} className="inline ml-1" />זמינויות
           </button>
-          <button onClick={() => setShowHours(true)} className="px-3 py-2 border border-gray-200 rounded-lg text-sm hover:bg-gray-50 transition-colors">
-            <Clock size={15} className="inline ml-1" />שעות סניף
-          </button>
-          <button onClick={() => setShowCategories(true)} className="px-3 py-2 border border-gray-200 rounded-lg text-sm hover:bg-gray-50 transition-colors">
-            <Plus size={15} className="inline ml-1" />קטגוריות
-          </button>
-          <button onClick={aiAutoFill} disabled={aiLoading}
-            className="flex items-center gap-2 px-3 py-2 bg-purple-600 text-white rounded-lg text-sm font-medium hover:bg-purple-700 transition-colors disabled:opacity-50">
-            <Wand2 size={15} />
-            {aiLoading ? 'ממלא...' : 'סדר לי את השבוע'}
-          </button>
-          <button onClick={saveWeek} disabled={saving || Object.keys(pendingChanges).length === 0}
-            className="flex items-center gap-2 px-4 py-2 bg-[#1A3A8F] text-white rounded-lg text-sm font-medium hover:bg-[#162f73] transition-colors disabled:opacity-50">
-            <Save size={15} />
-            {saved ? '✓ נשמר' : saving ? 'שומר...' : 'שמור'}
-            {Object.keys(pendingChanges).length > 0 && !saving && !saved && (
-              <span className="bg-white/20 rounded-full w-5 h-5 flex items-center justify-center text-xs">
-                {Object.keys(pendingChanges).length}
-              </span>
-            )}
-          </button>
+          {!readOnly && (
+            <>
+              <button onClick={() => setShowHours(true)} className="px-3 py-2 border border-gray-200 rounded-lg text-sm hover:bg-gray-50 transition-colors">
+                <Clock size={15} className="inline ml-1" />שעות סניף
+              </button>
+              <button onClick={() => setShowCategories(true)} className="px-3 py-2 border border-gray-200 rounded-lg text-sm hover:bg-gray-50 transition-colors">
+                <Plus size={15} className="inline ml-1" />קטגוריות
+              </button>
+              <button onClick={aiAutoFill} disabled={aiLoading}
+                className="flex items-center gap-2 px-3 py-2 bg-purple-600 text-white rounded-lg text-sm font-medium hover:bg-purple-700 transition-colors disabled:opacity-50">
+                <Wand2 size={15} />
+                {aiLoading ? 'ממלא...' : 'סדר לי את השבוע'}
+              </button>
+              <button onClick={saveWeek} disabled={saving || Object.keys(pendingChanges).length === 0}
+                className="flex items-center gap-2 px-4 py-2 bg-[#1A3A8F] text-white rounded-lg text-sm font-medium hover:bg-[#162f73] transition-colors disabled:opacity-50">
+                <Save size={15} />
+                {saved ? '✓ נשמר' : saving ? 'שומר...' : 'שמור'}
+                {Object.keys(pendingChanges).length > 0 && !saving && !saved && (
+                  <span className="bg-white/20 rounded-full w-5 h-5 flex items-center justify-center text-xs">
+                    {Object.keys(pendingChanges).length}
+                  </span>
+                )}
+              </button>
+            </>
+          )}
         </div>
       </div>
 
@@ -482,7 +534,7 @@ export default function Schedule({ storeName: propStoreName = null }) {
                         onClick={() => cycleShift(emp.id, d)}
                         onMouseEnter={e => existingShift && setTooltip({ x: e.clientX, y: e.clientY, shift: existingShift })}
                         onMouseLeave={() => setTooltip(null)}
-                        disabled={closed}
+                        disabled={closed || readOnly}
                         className={`w-full py-1.5 rounded-lg text-xs font-medium transition-all ${
                           closed
                             ? 'bg-gray-100 text-gray-300 cursor-not-allowed'

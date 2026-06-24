@@ -1,8 +1,8 @@
 import { useEffect, useState, useRef } from 'react'
 import { supabase } from '../../lib/supabase'
-import Modal from '../../components/ui/Modal'
+import Modal, { ConfirmModal } from '../../components/ui/Modal'
 import { StatusBadge } from '../../components/ui/Badge'
-import { Plus, Sparkles, Send, ChevronLeft } from 'lucide-react'
+import { Plus, Sparkles, Send, Pencil, Trash2 } from 'lucide-react'
 
 const BRANCHES = [
   'פלדמן גני תקווה',
@@ -103,8 +103,8 @@ function AIChat({ onInsert }) {
           <div key={i} className={`flex ${m.role === 'user' ? 'justify-start' : 'justify-end'}`}>
             <div className={`max-w-xs rounded-2xl px-4 py-2.5 text-sm whitespace-pre-wrap ${
               m.role === 'user'
-                ? 'bg-[#1A3A8F] text-white rounded-tr-sm'
-                : 'bg-gray-100 text-gray-800 rounded-tl-sm'
+                ? 'bg-[#1A3A8F] text-white rounded-tl-sm'
+                : 'bg-gray-100 text-gray-800 rounded-tr-sm'
             }`}>
               {m.content}
             </div>
@@ -153,6 +153,8 @@ function AIChat({ onInsert }) {
   )
 }
 
+const EMPTY_PROMO = { title: '', description: '', store_name: BRANCHES[0], start_date: '', end_date: '', is_active: true }
+
 export default function CustomerClub() {
   const [tab, setTab] = useState('drafts')
   const [messages, setMessages] = useState([])
@@ -163,6 +165,11 @@ export default function CustomerClub() {
   const [form, setForm] = useState({ title: '', content: '', status: 'draft', scheduled_date: '' })
   const [saving, setSaving] = useState(false)
   const [showPromotions, setShowPromotions] = useState(false)
+  const [promoForm, setPromoForm] = useState(EMPTY_PROMO)
+  const [editingPromo, setEditingPromo] = useState(null)
+  const [showPromoForm, setShowPromoForm] = useState(false)
+  const [deletingPromoId, setDeletingPromoId] = useState(null)
+  const [savingPromo, setSavingPromo] = useState(false)
 
   const tabMap = { drafts: 'draft', scheduled: 'scheduled', sent: 'sent' }
 
@@ -176,7 +183,7 @@ export default function CustomerClub() {
   }
 
   async function loadPromotions() {
-    const { data } = await supabase.from('promotions').select('*').eq('is_active', true).order('store_name')
+    const { data } = await supabase.from('promotions').select('*').order('store_name')
     setPromotions(data || [])
   }
 
@@ -187,6 +194,49 @@ export default function CustomerClub() {
     setShowCompose(false)
     setForm({ title: '', content: '', status: 'draft', scheduled_date: '' })
     loadMessages()
+  }
+
+  function openAddPromo() {
+    setPromoForm(EMPTY_PROMO)
+    setEditingPromo(null)
+    setShowPromoForm(true)
+  }
+
+  function openEditPromo(p) {
+    setPromoForm({
+      title: p.title,
+      description: p.description || '',
+      store_name: p.store_name,
+      start_date: p.start_date || '',
+      end_date: p.end_date || '',
+      is_active: p.is_active,
+    })
+    setEditingPromo(p)
+    setShowPromoForm(true)
+  }
+
+  async function handleSavePromo() {
+    if (!promoForm.title) return
+    setSavingPromo(true)
+    const payload = { ...promoForm, start_date: promoForm.start_date || null, end_date: promoForm.end_date || null }
+    if (editingPromo) {
+      await supabase.from('promotions').update(payload).eq('id', editingPromo.id)
+    } else {
+      await supabase.from('promotions').insert(payload)
+    }
+    setSavingPromo(false)
+    setShowPromoForm(false)
+    loadPromotions()
+  }
+
+  async function handleDeletePromo(id) {
+    await supabase.from('promotions').delete().eq('id', id)
+    loadPromotions()
+  }
+
+  async function togglePromoActive(p) {
+    await supabase.from('promotions').update({ is_active: !p.is_active }).eq('id', p.id)
+    loadPromotions()
   }
 
   return (
@@ -285,25 +335,38 @@ export default function CustomerClub() {
         </div>
       </Modal>
 
-      {/* Active Promotions Modal */}
-      <Modal open={showPromotions} onClose={() => setShowPromotions(false)} title="מבצעים פעילים — כל הסניפים" width="max-w-2xl">
+      {/* Promotions Modal */}
+      <Modal open={showPromotions} onClose={() => setShowPromotions(false)} title="מבצעים — כל הסניפים" width="max-w-2xl">
         <div className="space-y-4">
+          <button onClick={openAddPromo}
+            className="flex items-center gap-2 bg-[#1A3A8F] text-white px-3 py-1.5 rounded-lg text-sm font-medium hover:bg-[#162f73] transition-colors">
+            <Plus size={15} />מבצע חדש
+          </button>
           {BRANCHES.map(branch => {
             const branchPromos = promotions.filter(p => p.store_name === branch)
             return (
               <div key={branch}>
                 <h3 className="font-medium text-gray-800 text-sm mb-2">{branch}</h3>
                 {branchPromos.length === 0 ? (
-                  <p className="text-xs text-gray-400 mr-3">אין מבצעים פעילים</p>
+                  <p className="text-xs text-gray-400 mr-3">אין מבצעים</p>
                 ) : (
                   <div className="space-y-2">
                     {branchPromos.map(p => (
-                      <div key={p.id} className="bg-gray-50 rounded-lg px-3 py-2 text-sm">
-                        <span className="font-medium text-gray-800">{p.title}</span>
-                        {p.description && <span className="text-gray-500 mr-2">— {p.description}</span>}
-                        <span className="text-xs text-gray-400 mr-2">
-                          עד {p.end_date ? new Date(p.end_date).toLocaleDateString('he-IL') : 'ללא הגבלה'}
-                        </span>
+                      <div key={p.id} className="flex items-center justify-between gap-2 bg-gray-50 rounded-lg px-3 py-2 text-sm">
+                        <div className="flex-1 min-w-0">
+                          <span className={`font-medium ${p.is_active ? 'text-gray-800' : 'text-gray-400'}`}>{p.title}</span>
+                          {p.description && <span className="text-gray-500 mr-2">— {p.description}</span>}
+                          <span className="text-xs text-gray-400 mr-2">
+                            עד {p.end_date ? new Date(p.end_date).toLocaleDateString('he-IL') : 'ללא הגבלה'}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-1 flex-shrink-0">
+                          <button onClick={() => togglePromoActive(p)}>
+                            <StatusBadge status={p.is_active ? 'sent' : 'draft'} />
+                          </button>
+                          <button onClick={() => openEditPromo(p)} className="p-1 text-gray-400 hover:text-[#1A3A8F] transition-colors"><Pencil size={14} /></button>
+                          <button onClick={() => setDeletingPromoId(p.id)} className="p-1 text-gray-400 hover:text-red-500 transition-colors"><Trash2 size={14} /></button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -313,6 +376,59 @@ export default function CustomerClub() {
           })}
         </div>
       </Modal>
+
+      {/* Add/Edit Promotion Modal */}
+      <Modal open={showPromoForm} onClose={() => setShowPromoForm(false)} title={editingPromo ? 'עריכת מבצע' : 'מבצע חדש'}>
+        <div className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">כותרת *</label>
+            <input type="text" value={promoForm.title} onChange={e => setPromoForm(f => ({ ...f, title: e.target.value }))}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#1A3A8F]" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">תיאור</label>
+            <textarea rows={3} value={promoForm.description} onChange={e => setPromoForm(f => ({ ...f, description: e.target.value }))}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#1A3A8F] resize-none" />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700 mb-1">סניף</label>
+            <select value={promoForm.store_name} onChange={e => setPromoForm(f => ({ ...f, store_name: e.target.value }))}
+              className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#1A3A8F]">
+              {BRANCHES.map(b => <option key={b} value={b}>{b}</option>)}
+            </select>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">תאריך התחלה</label>
+              <input type="date" value={promoForm.start_date} onChange={e => setPromoForm(f => ({ ...f, start_date: e.target.value }))}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#1A3A8F]" dir="ltr" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-1">תאריך סיום</label>
+              <input type="date" value={promoForm.end_date} onChange={e => setPromoForm(f => ({ ...f, end_date: e.target.value }))}
+                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[#1A3A8F]" dir="ltr" />
+            </div>
+          </div>
+          <label className="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" checked={promoForm.is_active} onChange={e => setPromoForm(f => ({ ...f, is_active: e.target.checked }))}
+              className="w-4 h-4 accent-[#1A3A8F]" />
+            <span className="text-sm text-gray-700">מבצע פעיל</span>
+          </label>
+          <div className="flex gap-3 pt-2">
+            <button onClick={handleSavePromo} disabled={savingPromo}
+              className="flex-1 bg-[#1A3A8F] text-white rounded-lg py-2.5 text-sm font-medium hover:bg-[#162f73] transition-colors disabled:opacity-50">
+              {savingPromo ? 'שומר...' : 'שמור'}
+            </button>
+            <button onClick={() => setShowPromoForm(false)} className="px-4 py-2.5 border border-gray-300 rounded-lg text-sm hover:bg-gray-50 transition-colors">
+              ביטול
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      <ConfirmModal open={!!deletingPromoId} onClose={() => setDeletingPromoId(null)}
+        onConfirm={() => { handleDeletePromo(deletingPromoId); setDeletingPromoId(null) }}
+        message="האם למחוק מבצע זה?" confirmLabel="מחק" danger />
     </div>
   )
 }
