@@ -11,33 +11,63 @@
 
 React 19 + Vite + Tailwind v4, עם Supabase (Postgres + Auth + Edge Functions) כצד שרת, ו-Claude (Anthropic) ליצירת תוכן ולסידור משמרות אוטומטי.
 
-## הרצה מהירה (MVP מקומי)
+## התחלה מהירה (לעמית בצוות) 🚀
 
-הדרך המהירה ביותר לראות את כל המערכת עובדת מקצה לקצה, כולל התחברות ונתוני דוגמה. דורש **Docker Desktop** מותקן ופועל.
+אם זו הפעם הראשונה שלך בפרויקט — זה כל מה שצריך כדי לראות את המערכת רצה מקצה לקצה על המחשב שלך, כולל התחברות ונתוני דוגמה.
+
+### דרישות מקדימות
+
+התקן (פעם אחת) ודא ש-**Docker Desktop פועל** לפני שמתחילים:
+
+- **Node.js 20+** — https://nodejs.org (כולל `npm` ו-`npx`)
+- **Docker Desktop** — https://docs.docker.com/desktop (חייב להיות **פתוח ורץ**, לא רק מותקן)
+
+### הרצה בפקודה אחת
 
 ```bash
-npm install
-npx supabase start          # מקים Postgres + Auth + Edge Functions מקומית (Docker)
-npm run seed                # יוצר משתמשי דמו (admin/manager/employee) + נתוני דוגמה
-npm run dev                 # http://localhost:5173
+git clone git@github.com:ebenshi/manage-it.git
+cd manage-it
+./scripts/setup.sh
 ```
 
-קובץ `.env` שבריפו כבר מכוון ל-Supabase המקומי (מפתחות ברירת המחדל של `supabase start`). אם המפתחות אצלך שונים, הרץ `npx supabase status` והעתק את `API_URL` ו-`ANON_KEY` ל-`.env`.
+הסקריפט עושה הכול בשבילך: בודק דרישות, מתקין תלויות, יוצר `.env` מקומי, מקים את Supabase (Postgres + Auth + Edge Functions ב-Docker), מריץ את המיגרציות, זורע משתמשי דמו ונתונים, ומפעיל את שרת הפיתוח. בסיום ייפתח השרת על **http://localhost:5173**.
 
-### משתמשי דמו
+> הסקריפט בטוח להרצה חוזרת — כל הרצה מאפסת את ה-DB למצב נקי וזרוע מחדש. ההרצה הראשונה לוקחת כמה דקות (הורדת קונטיינרים של Docker).
 
-| תפקיד | אימייל | סיסמה |
-|-------|--------|-------|
-| מנהל ראשי (admin) | `admin@feldman.local` | `password123` |
-| מנהל סניף (manager) | `manager@feldman.local` | `password123` |
-| עובד (employee) | `emp1@feldman.local` / `emp2@feldman.local` | `password123` |
+### משתמשי דמו (סיסמה לכולם: `password123`)
 
-- **Supabase Studio** (צפייה בנתונים): http://localhost:54323
+| תפקיד | אימייל | מה רואים |
+|-------|--------|----------|
+| מנהל ראשי (admin) | `admin@feldman.local` | כל 4 הסניפים |
+| מנהל סניף (manager) | `manager@feldman.local` | סניף אחד בלבד |
+| עובד (employee) | `emp1@feldman.local` / `emp2@feldman.local` | המסכים של העובד |
+
+> **אין הרשמה עצמית** — נכנסים עם אחד מהמשתמשים שלמעלה. במערכת אמיתית האדמין הראשון נוצר ב-Studio וכל היתר מוזמנים ממסך "ניהול עובדים".
+
+כתובות שימושיות בזמן פיתוח:
+- **האפליקציה**: http://localhost:5173
+- **Supabase Studio** (צפייה/עריכה של הנתונים): http://localhost:54323
 - **Mailpit** (מיילים מקומיים — הזמנות/איפוס סיסמה): http://localhost:54324
 
-> הערה: `npm run seed` בטוח להרצה חוזרת. לאיפוס מלא של ה-DB: `npx supabase db reset` ואז `npm run seed`.
->
-> תכונות ה-AI (סידור משמרות אוטומטי, עוזר מועדון לקוחות) דורשות `ANTHROPIC_API_KEY` אמיתי ב-Edge Functions; שאר המערכת עובדת בלעדיו.
+### פעם הבאה / פקודות שימושיות
+
+לאחר ההתקנה הראשונית, לא צריך את הסקריפט המלא בכל פעם:
+
+```bash
+npx supabase start   # מפעיל את ה-DB אם הוא כבוי (no-op אם כבר רץ)
+npm run dev          # מפעיל את שרת הפיתוח
+npm run seed         # זורע מחדש משתמשי דמו + נתונים (בטוח לחזרה)
+npx supabase db reset # מאפס סכימה לגמרי — הרץ אחריו npm run seed
+npx supabase stop    # מכבה את כל הקונטיינרים של Supabase
+```
+
+### פתרון תקלות
+
+- **`Cannot connect to the Docker daemon`** — Docker Desktop לא פתוח. פתח אותו וחכה שהאייקון יציב, ואז הרץ שוב.
+- **התחברות נכשלת / "Invalid login credentials"** — כנראה ה-DB כבוי או לא זרוע. הרץ `npx supabase start && npm run seed`.
+- **פורט 5173 תפוס** — שרת dev אחר רץ. סגור אותו, או Vite יציע פורט חלופי.
+- **המפתחות ב-`.env` לא תואמים** — הרץ `npx supabase status` והעתק את `API_URL` ל-`VITE_SUPABASE_URL` ואת `ANON_KEY` ל-`VITE_SUPABASE_ANON_KEY`.
+- **תכונות ה-AI לא עובדות** — סידור משמרות אוטומטי ועוזר מועדון הלקוחות דורשים `ANTHROPIC_API_KEY` אמיתי ב-Edge Functions; שאר המערכת עובדת בלעדיו.
 
 ## הרצה מקומית (Supabase מרוחק)
 
